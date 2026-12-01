@@ -1,130 +1,101 @@
-#ifndef BMV_ANALYZER_H
-#define BMV_ANALYZER_H
+#ifndef LAB1_BMV_ANALYZER_H
+#define LAB1_BMV_ANALYZER_H
 
-#include <vector>
-#include <functional>
 #include <cmath>
-#include <iostream>
+#include <functional>
 #include <iomanip>
-#include <limits>
-#include <algorithm>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
 
 namespace lab1 {
 
-struct LogLogPoint {
-    double x;
-    double y;
-    double log_x;
-    double log_y;
+struct LogPoint {
+    double x{};
+    double value{};
+    double log_x{};
+    double log_value{};
 };
 
-struct AsymptoteResult {
-    double alpha;  // order of smallness (slope)
-    double C;      // coefficient
-    double a;      // intercept (log10(C))
-    double k;      // slope (alpha)
-    bool valid;
+struct PowerLaw {
+    double alpha{};
+    double C{};
+    double intercept{};
+    double r_squared{};
 };
 
 class BMVAnalyzer {
 public:
-    using Func = std::function<double(double)>;
+    using Function = std::function<double(double)>;
 
-    BMVAnalyzer(Func f, double x0 = 0.0) : func_(f), x0_(x0) {}
-
-    BMVAnalyzer() : func_(nullptr), x0_(0.0) {}
-
-    void setFunction(Func f, double x0 = 0.0) {
-        func_ = f;
-        x0_ = x0;
+    explicit BMVAnalyzer(Function function) : function_(std::move(function)) {
+        if (!function_) throw std::invalid_argument("Function is not set");
     }
 
-    bool isInfinitesimal(double eps = 1e-10) const {
-        if (!func_) return false;
-        const double h = 1e-6;
-        double val = std::abs(func_(x0_ + h));
-        return val < eps;
+    bool isInfinitesimal(double h1 = 1e-3, double h2 = 1e-6,
+                         double factor = 0.2) const {
+        const double y1 = std::abs(function_(h1));
+        const double y2 = std::abs(function_(h2));
+        return std::isfinite(y1) && std::isfinite(y2) && y2 < factor * y1;
     }
 
-    std::vector<LogLogPoint> generateTable(double h_start, double h_end, int num_points) const {
-        std::vector<LogLogPoint> table;
-        table.reserve(num_points);
-
-        for (int i = 0; i < num_points; ++i) {
-            double t = static_cast<double>(i) / (num_points - 1);
-            double h = h_start * std::pow(h_end / h_start, t);
-            double x = x0_ + h;
-            double y = func_(x);
-            if (y > 0) {
-                table.push_back({h, y, std::log10(h), std::log10(y)});
-            }
+    std::vector<LogPoint> makeTable(double start, double finish,
+                                    std::size_t count) const {
+        if (!(start > finish && finish > 0.0) || count < 2)
+            throw std::invalid_argument("Expected start > finish > 0 and count >= 2");
+        std::vector<LogPoint> table;
+        table.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const double t = static_cast<double>(i) / (count - 1);
+            const double x = start * std::pow(finish / start, t);
+            const double value = std::abs(function_(x));
+            if (value > 0.0 && std::isfinite(value))
+                table.push_back({x, value, std::log10(x), std::log10(value)});
         }
         return table;
     }
 
-    AsymptoteResult findAsymptote(const std::vector<LogLogPoint>& table) const {
-        AsymptoteResult result{0, 0, 0, 0, false};
-        if (table.size() < 2) return result;
-
-        double sum_x = 0, sum_y = 0, sum_xy = 0, sum_x2 = 0;
-        int n = table.size();
-
-        for (const auto& pt : table) {
-            sum_x += pt.log_x;
-            sum_y += pt.log_y;
-            sum_xy += pt.log_x * pt.log_y;
-            sum_x2 += pt.log_x * pt.log_x;
+    PowerLaw fit(const std::vector<LogPoint>& points) const {
+        if (points.size() < 2) throw std::invalid_argument("At least two points are required");
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (const auto& p : points) {
+            sx += p.log_x; sy += p.log_value;
+            sxx += p.log_x * p.log_x; sxy += p.log_x * p.log_value;
         }
-
-        double denom = n * sum_x2 - sum_x * sum_x;
-        if (std::abs(denom) < 1e-15) return result;
-
-        result.k = (n * sum_xy - sum_x * sum_y) / denom;
-        result.a = (sum_y - result.k * sum_x) / n;
-        result.alpha = result.k;
-        result.C = std::pow(10.0, result.a);
-        result.valid = true;
-        return result;
+        const double n = static_cast<double>(points.size());
+        const double denominator = n * sxx - sx * sx;
+        if (std::abs(denominator) < 1e-15) throw std::runtime_error("Degenerate data");
+        const double alpha = (n * sxy - sx * sy) / denominator;
+        const double intercept = (sy - alpha * sx) / n;
+        const double mean_y = sy / n;
+        double residual = 0, total = 0;
+        for (const auto& p : points) {
+            const double predicted = intercept + alpha * p.log_x;
+            residual += std::pow(p.log_value - predicted, 2);
+            total += std::pow(p.log_value - mean_y, 2);
+        }
+        return {alpha, std::pow(10.0, intercept), intercept,
+                total == 0.0 ? 1.0 : 1.0 - residual / total};
     }
 
-    AsymptoteResult analyze(double h_start = 1e-2, double h_end = 1e-10, int num_points = 50) const {
-        if (!func_) return {0, 0, 0, 0, false};
-        auto table = generateTable(h_start, h_end, num_points);
-        return findAsymptote(table);
+    PowerLaw analyze(double start = 1e-2, double finish = 1e-6,
+                     std::size_t count = 13) const {
+        return fit(makeTable(start, finish, count));
     }
 
-    void printTable(const std::vector<LogLogPoint>& table) const {
-        std::cout << std::setw(12) << "h" << " "
-                  << std::setw(15) << "f(x0+h)" << " "
-                  << std::setw(12) << "log10(h)" << " "
-                  << std::setw(12) << "log10(f)" << "\n";
-        std::cout << std::string(55, '-') << "\n";
-        for (const auto& pt : table) {
-            std::cout << std::scientific << std::setprecision(4)
-                      << std::setw(12) << pt.x << " "
-                      << std::setw(15) << pt.y << " "
-                      << std::fixed << std::setprecision(4)
-                      << std::setw(12) << pt.log_x << " "
-                      << std::setw(12) << pt.log_y << "\n";
-        }
-    }
-
-    void printResult(const AsymptoteResult& r) const {
-        if (!r.valid) {
-            std::cout << "Failed to find asymptote\n";
-            return;
-        }
-        std::cout << "Order of smallness (alpha): " << r.alpha << "\n";
-        std::cout << "Coefficient C: " << r.C << "\n";
-        std::cout << "Asymptote: log10(f) = " << r.a << " + " << r.k << " * log10(h)\n";
-        std::cout << "Approximation: f(h) ≈ " << r.C << " * h^" << r.alpha << "\n";
+    static void printTable(const std::vector<LogPoint>& points) {
+        std::cout << "        x             |f(x)|       lg(x)      lg|f(x)|\n";
+        for (const auto& p : points)
+            std::cout << std::scientific << std::setprecision(6)
+                      << std::setw(13) << p.x << "  " << std::setw(13) << p.value
+                      << std::fixed << std::setprecision(6) << "  "
+                      << std::setw(10) << p.log_x << "  " << std::setw(12)
+                      << p.log_value << '\n';
     }
 
 private:
-    Func func_;
-    double x0_;
+    Function function_;
 };
 
 } // namespace lab1
-
-#endif // BMV_ANALYZER_H
+#endif
