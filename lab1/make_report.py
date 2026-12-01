@@ -4,11 +4,12 @@
 import math
 import pathlib
 import subprocess
-import tempfile
+import sys
+import re
+from decimal import Decimal, localcontext
 import time
 import uno
 from matplotlib import pyplot as plt
-from matplotlib.mathtext import math_to_image
 from com.sun.star.awt import Rectangle
 from com.sun.star.beans import PropertyValue
 from com.sun.star.table import CellRangeAddress
@@ -16,7 +17,7 @@ from com.sun.star.table import CellRangeAddress
 ROOT = pathlib.Path(__file__).resolve().parent
 PORT = 20831
 METHODS = ("Правая разность", "Центральная разность", "Средние прямоугольники", "Трапеции")
-STEPS = [10.0 ** -k for k in range(1, 5)]
+STEPS = [10.0 ** -k for k in range(1, 16)]
 
 
 def prop(name, value):
@@ -55,7 +56,7 @@ def save_as(document, path, filter_name):
     document.storeAsURL(file_url(path), (prop("FilterName", filter_name), prop("Overwrite", True)))
 
 
-def formulas(h):
+def direct_formulas(h):
     f = lambda x: math.sin(x) + math.sqrt(x * x + x)
     fp = lambda x: math.cos(x) + (2 * x + 1) / (2 * math.sqrt(x * x + x))
     exact_d = fp(1)
@@ -68,6 +69,40 @@ def formulas(h):
     midpoint = abs(step * sum(f(1 + (i + .5) * step) for i in range(n)) - exact_i)
     trapezoid = abs(step * ((f(1) + f(2)) / 2 + sum(f(1 + i * step) for i in range(1, n))) - exact_i)
     return right, central, midpoint, trapezoid
+
+
+def formulas(h):
+    if h >= 0.01:
+        return direct_formulas(h)
+    with localcontext() as context:
+        context.prec = 65
+        h = Decimal(str(h))
+
+        def trig(x, cosine=False):
+            term = total = Decimal(1) if cosine else x
+            for n in range(1, 55):
+                degree = 2*n if cosine else 2*n+1
+                term *= -x*x / (degree * (degree-1))
+                total += term
+            return total
+
+        def f(x):
+            return trig(x) + (x*x+x).sqrt()
+
+        def fp(x):
+            return trig(x, True) + (2*x+1)/(2*(x*x+x).sqrt())
+
+        def f3(x):
+            q = x*x+x
+            return -trig(x, True) + 3*(2*x+1)/(8*q*q*q.sqrt())
+
+        a, b = Decimal(1), Decimal(2)
+        right = (f(a+h)-f(a))/h-fp(a)
+        central = (f(a+h)-f(a-h))/(2*h)-fp(a)
+        # Euler–Maclaurin for T(h)-I and M(h)=2T(h/2)-T(h).
+        t2 = h*h*(fp(b)-fp(a))/12
+        t4 = -h**4*(f3(b)-f3(a))/720
+        return tuple(float(abs(x)) for x in (right, central, -t2/2-7*t4/8, t2+t4))
 
 
 def make_calc(desktop):
@@ -88,11 +123,11 @@ def make_calc(desktop):
             sheet.getCellByPosition(offset + 1, row).Value = errors[i]
             for col in (offset + 2, offset + 3):
                 sheet.getCellByPosition(col, row).Formula = f"=LOG10({chr(65+col-2)}{row+1})"
-        ax.plot(range(-1, -5, -1), [math.log10(errors[i]) for errors in values],
+        ax.plot(range(-1, -16, -1), [math.log10(errors[i]) for errors in values],
                 marker=("o", "s", "^", "D")[i], label=method)
-    ax.set(xlabel=r"$\lg h$", ylabel=r"$\lg\varphi(h)$", xlim=(-5, 0), ylim=(-10, -1))
+    ax.set(xlabel=r"$\lg h$", ylabel=r"$\lg\varphi(h)$", xlim=(-16, 0), ylim=(-33, 0))
     ax.set_aspect("equal", adjustable="box")
-    ax.set_xticks(range(-5, 1)); ax.set_yticks(range(-10, 0))
+    ax.set_xticks(range(-16, 1, 2)); ax.set_yticks(range(-32, 1, 2))
     ax.grid(True, color="#ccd3da"); ax.set_axisbelow(True)
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))
     figure.savefig(ROOT / "calc_fragment.png", dpi=200)
@@ -100,10 +135,10 @@ def make_calc(desktop):
 
     for col, title in enumerate(("lg h", *METHODS), 21):
         sheet.getCellByPosition(col, 1).String = title
-        for row in range(2, 6):
+        for row in range(2, 2 + len(STEPS)):
             source = "C" if col == 21 else chr(68 + 5 * (col - 22))
             sheet.getCellByPosition(col, row).Formula = f"={source}{row+1}"
-    ranges = (CellRangeAddress(Sheet=0, StartColumn=21, StartRow=1, EndColumn=25, EndRow=5),)
+    ranges = (CellRangeAddress(Sheet=0, StartColumn=21, StartRow=1, EndColumn=25, EndRow=1+len(STEPS)),)
     sheet.Charts.addNewByName("LogLog", Rectangle(0, 4000, 18000, 18000), ranges, True, True)
     chart = sheet.Charts.getByName("LogLog").EmbeddedObject
     chart.HasMainTitle = True; chart.Title.String = "Log-log графики погрешностей"
@@ -113,10 +148,11 @@ def make_calc(desktop):
     diagram.HasXAxisTitle = diagram.HasYAxisTitle = True
     diagram.XAxisTitle.String, diagram.YAxisTitle.String = "lg h", "lg φ(h)"
     diagram.HasXAxisGrid = diagram.HasYAxisGrid = True
-    for axis, low, high in ((diagram.XAxis, -5, 0), (diagram.YAxis, -10, -1)):
-        axis.Min, axis.Max, axis.StepMain = low, high, 1.0
-    diagram.setDiagramPositionExcludingAxes(Rectangle(3000, 1900, 7000, 12600))
-    calc_path = ROOT / "lab1_loglog_v2.ods"
+    for axis, low, high in ((diagram.XAxis, -16, 0), (diagram.YAxis, -33, 0)):
+        axis.Min, axis.Max, axis.StepMain = low, high, 2.0
+    diagram.setDiagramPositionExcludingAxes(Rectangle(3000, 1900, 6400, 13200))
+    sheet.getCellByPosition(0, 18).String = "До 10⁻² — прямой расчёт. С 10⁻³ — 65 значащих цифр для разностей, формула Эйлера—Маклорена до h⁴ для квадратур."
+    calc_path = ROOT / "lab1_loglog_v3.ods"
     save_as(doc, calc_path, "calc8")
     doc.close(True)
 
@@ -151,14 +187,57 @@ def add_image(doc, cursor, path, width=16000, height=11000):
 
 
 def equation(doc, cursor, latex):
-    with tempfile.TemporaryDirectory() as temp:
-        path = pathlib.Path(temp) / "formula.png"
-        math_to_image("$" + latex + "$", path, dpi=230, format="png")
-        from PIL import Image
-        with Image.open(path) as rendered:
-            width, height = rendered.size
-        scale = min(2540 / 230, 15800 / width)
-        add_image(doc, cursor, path, round(width * scale), round(height * scale))
+    latex = re.sub(r"(?<!\\left)(?<!\\right)\|([^|]+)\|", r"\\left|\1\\right|", latex)
+    latex = latex.replace("{,}", ".")
+    tokens = iter(re.findall(r"\\[A-Za-z]+|\\.|[^\s]", latex))
+    symbols = {"alpha": "%alpha", "beta": "%beta", "Gamma": "%GAMMA",
+               "pi": "%pi", "theta": "%theta", "varphi": "%varphi",
+               "nabla": "nabla", "perp": "ortho", "approx": "approx",
+               "cdot": "cdot", "sim": "sim", "Rightarrow": "drarrow", "in": "in",
+               "quad": "~", "qquad": "~~", ",": "~",
+               "left": "left", "right": "right", "sin": "sin", "cos": "cos", "ln": "ln"}
+
+    def atom(token):
+        if token == "{":
+            return "{ " + sequence("}") + " }"
+        if token == r"\frac":
+            return "{ " + atom(next(tokens)) + " over " + atom(next(tokens)) + " }"
+        if token in (r"\sqrt", r"\mathrm"):
+            return ("sqrt " if token == r"\sqrt" else "") + atom(next(tokens))
+        if token in ("^", "_"):
+            return token + " { " + atom(next(tokens)) + " }"
+        if token.startswith("\\"):
+            return symbols[token[1:]]
+        return {"|": "lline", "'": "^{prime}"}.get(token, token)
+
+    def sequence(end=None):
+        parts = []
+        numeric = ""
+        for token in tokens:
+            if token == end:
+                break
+            if token.isdigit() or token in (",", "."):
+                numeric += token
+                continue
+            if numeric:
+                parts.append(numeric)
+                numeric = ""
+            parts.append(atom(token))
+        if numeric:
+            parts.append(numeric)
+        return " ".join(parts)
+
+    formula = doc.createInstance("com.sun.star.text.TextEmbeddedObject")
+    formula.CLSID = "078B7ABA-54FC-457F-8551-6147e776a997"
+    formula.AnchorType = uno.Enum("com.sun.star.text.TextContentAnchorType", "AS_CHARACTER")
+    doc.Text.insertTextContent(cursor, formula, False)
+    formula.Model.Formula = (sequence().replace("right lline", "right rline")
+                            .replace("l g", "lg")
+                            .replace("^{prime} ^{prime} ^{prime}", '^{ "‴" }')
+                            .replace("^{prime} ^{prime}", '^{ "″" }')
+                            .replace("^{prime}", '^{ "′" }'))
+    formula.Model.BaseFontHeight = 11
+    doc.Text.insertControlCharacter(cursor, 0, False)
 
 
 def make_writer(desktop):
@@ -215,12 +294,20 @@ def make_writer(desktop):
         ["Центральная разность", "2", "2,000128", "0,056905", "0,056947"],
         ["Средние прямоугольники", "2", "1,996723", "0,041520", "0,040789"],
         ["Трапеции", "2", "1,996708", "0,083041", "0,081571"]])
-    add_text(doc, cursor, "Фрагмент таблицы Calc для центральной разности. Шаг уменьшается в десять раз. На меньших шагах округление искажает измеряемую погрешность центральной разности.")
-    add_table(doc, cursor, ["h", "φ(h)", "lg h", "lg φ(h)"], [
-        [f"{h:.0e}", f"{err:.6e}", str(-k), f"{math.log10(err):.6f}"]
-        for k, h in enumerate(STEPS, 1) for err in [formulas(h)[1]]])
+    add_text(doc, cursor, "Таблицы данных для построения графика", "Heading 2")
+    add_text(doc, cursor, "Таблицы содержат все 15 точек каждой кривой. Шаг последовательно уменьшается в десять раз от 10⁻¹ до 10⁻¹⁵.")
+    samples = [(h, formulas(h)) for h in STEPS]
+    for i, method in enumerate(METHODS):
+        add_text(doc, cursor, method, "Heading 3")
+        add_table(doc, cursor, ["h", "φ(h)", "lg h", "lg φ(h)"], [
+            [f"{h:.0e}", f"{errors[i]:.6e}", str(-k), f"{math.log10(errors[i]):.6f}"]
+            for k, (h, errors) in enumerate(samples, 1)])
     add_image(doc, cursor, ROOT / "calc_fragment.png", 15800, 14137)
     add_text(doc, cursor, "Рисунок 1 — Погрешности четырёх методов. Единичные интервалы на обеих осях имеют одинаковую длину.")
+    add_text(doc, cursor, "Расчёт погрешностей для графика", "Heading 2")
+    add_text(doc, cursor, "При шагах 10⁻¹ и 10⁻² использован прямой расчёт. Для меньших шагов разностные формулы вычислены с 65 значащими цифрами. Погрешности квадратур оценены по формуле Эйлера—Маклорена с членами второго и четвёртого порядков. Отброшенный остаток имеет порядок h⁶.")
+    equation(doc, cursor, r"T(h)-I=\frac{h^2}{12}[f'(2)-f'(1)]-\frac{h^4}{720}[f'''(2)-f'''(1)]+O(h^6)")
+    equation(doc, cursor, r"M(h)-I=2[T(h/2)-I]-[T(h)-I]")
 
     add_text(doc, cursor, "2. Программный способ нахождения порядков", "Heading 1")
     add_text(doc, cursor, "Класс BMVAnalyzer строит геометрическую сетку аргументов, вычисляет |f(h)|, переходит к десятичным логарифмам и находит прямую y=a+αx методом наименьших квадратов. Коэффициент C равен 10ᵃ. Класс BBVAnalyzer применяет пузырьковую сортировку и считает сравнения.")
@@ -286,10 +373,8 @@ bubble sort: alpha=2.002342, C=0.490882, R^2=1.000000"""
     add_text(doc, cursor, "Вывод", "Heading 1")
     add_text(doc, cursor, "Log-log анализ подтвердил теоретические порядки погрешностей: 1 для правой разности и 2 для центральной разности, средних прямоугольников и трапеций. Реализованные классы корректно восстанавливают параметры степенной асимптотики для БМВ и ББВ. Вычислены дробные производные и показано, что выбор направления, перпендикулярного градиенту, повышает порядок малости функции нескольких переменных с 1 до 2.")
 
-    save_as(doc, ROOT / "Отчёт_лабораторная_работа_1.odt", "writer8")
-    doc.storeToURL(file_url(ROOT / "Отчёт_лабораторная_работа_1.docx"),
-                   (prop("FilterName", "Office Open XML Text"), prop("Overwrite", True)))
-    doc.storeToURL(file_url(ROOT / "Отчёт_лабораторная_работа_1.pdf"),
+    save_as(doc, ROOT / "Отчёт_лабораторная_работа_1_v4.odt", "writer8")
+    doc.storeToURL(file_url(ROOT / "Отчёт_лабораторная_работа_1_v4.pdf"),
                    (prop("FilterName", "writer_pdf_Export"), prop("Overwrite", True)))
     doc.close(True)
 
@@ -297,7 +382,8 @@ bubble sort: alpha=2.002342, C=0.490882, R^2=1.000000"""
 def main():
     process, desktop = connect()
     try:
-        make_calc(desktop)
+        if "--writer-only" not in sys.argv:
+            make_calc(desktop)
         make_writer(desktop)
     finally:
         try: desktop.terminate()
