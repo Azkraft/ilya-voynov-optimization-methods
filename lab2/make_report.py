@@ -22,18 +22,22 @@ def make_figures(folder):
     fig, (linear, quadratic) = plt.subplots(1, 2, figsize=(9, 4.3), layout="constrained")
     x = np.linspace(-3, 3, 300)
     for level in range(3):
-        linear.plot(x, (x+level)/2, label=rf"$\alpha={level}$")
+        linear.plot(x, x/2+level/14, label=rf"$\alpha={level}$")
     linear.set(title="4.3. Линейная функция", xlabel="$x_1$", ylabel="$x_2$")
-    matrix = np.array([[1, -.5], [-.5, 2]])
+    matrix = np.array([[1, -3.5], [-3.5, 2]])
     eigenvalues, basis = np.linalg.eigh(matrix)
-    center = np.array([-4/7, -1/7])
-    ellipse = center[:, None] + basis @ (np.sqrt((23/7)/eigenvalues)[:, None]*circle)
-    quadratic.plot(*ellipse, label=r"$U_3$")
+    center = np.array([28/41, 49/41])
+    t = np.linspace(-2, 2, 450)
+    for sign in (-1, 1):
+        coordinates = np.array([np.sqrt(25/41/-eigenvalues[0])*np.sinh(t),
+                                sign*np.sqrt(25/41/eigenvalues[1])*np.cosh(t)])
+        quadratic.plot(*(center[:, None]+basis @ coordinates), color="tab:blue",
+                       label=r"$U_3$" if sign == 1 else None)
     quadratic.scatter(1, 1, color="black", label="$(1,1)$", zorder=4)
-    quadratic.quiver(1, 1, 2, 3, angles="xy", scale_units="xy", scale=1,
-                     color="tab:red", label=r"$\nabla f=(2,3)$")
+    quadratic.quiver(1, 1, 2, -3, angles="xy", scale_units="xy", scale=1,
+                     color="tab:red", label=r"$\nabla f=(2,-3)$")
     quadratic.set(title="4.4. Уровень и градиент", xlabel="$x_1$", ylabel="$x_2$",
-                  xlim=(-2.9, 3.6), ylim=(-2.3, 4.5))
+                  xlim=(-2.9, 3.6), ylim=(-2.6, 4.0))
     for ax in (linear, quadratic):
         ax.set_aspect("equal")
         ax.grid(alpha=.35)
@@ -61,16 +65,18 @@ def make_figures(folder):
     fig.savefig(folder / "ellipses.png", dpi=210)
     plt.close(fig)
 
-    fig = plt.figure(figsize=(9, 4.5), layout="constrained")
-    ax = fig.add_subplot(projection="3d")
-    x, y = np.meshgrid(np.linspace(-2, 3, 151), np.linspace(-2, 3, 151))
-    z = (x+y-1)*np.exp(-(x*x-x*y+y*y))
-    ax.plot_surface(x, y, z, cmap="coolwarm", alpha=.8, linewidth=0)
-    for point, value, label in ((1, np.exp(-1), "Максимум"), (-.5, -2*np.exp(-.25), "Минимум")):
-        ax.scatter(point, point, value, label=label, color="black", depthshade=False)
-    ax.set(xlabel="$x$", ylabel="$y$", zlabel="$F$")
-    ax.view_init(elev=29, azim=-58)
-    ax.legend(loc="upper left")
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4.5), layout="constrained",
+                             subplot_kw={"projection": "3d"})
+    root = np.sqrt(57)
+    for ax, point, label in zip(axes, [(7-root)/4, (7+root)/4], ["Минимум", "Максимум"]):
+        grid = np.linspace(point-.5, point+.5, 101)
+        x, y = np.meshgrid(grid, grid)
+        z = (x+y-7)*np.exp(-(x*x-x*y+y*y))
+        value = (2*point-7)*np.exp(-point**2)
+        ax.plot_surface(x, y, z, cmap="coolwarm", alpha=.8, linewidth=0)
+        ax.scatter(point, point, value, color="black", depthshade=False)
+        ax.set(title=label, xlabel="$x$", ylabel="$y$", zlabel="$F$")
+        ax.view_init(elev=29, azim=-58)
     fig.savefig(folder / "surface.png", dpi=210)
     plt.close(fig)
 
@@ -99,7 +105,7 @@ def make_writer(desktop, folder, protocol):
             "ge": ">=", "le": "<=", "ne": "<>", "times": "times",
             "to": "rightarrow", "varepsilon": "%varepsilon", "kappa": "%kappa",
             "partial": "partial", "max": '"max"', "min": '"min"',
-            "{": "lbrace", "}": "rbrace", "lVert": "ldline", "rVert": "rdline", " ": "~",
+            "{": "lbrace", "}": "rbrace", "lVert": "ldline", "rVert": "rdline", " ": "~", "pm": "+-",
         })
 
     def figure(name, caption, height):
@@ -113,7 +119,7 @@ def make_writer(desktop, folder, protocol):
     p("ОТЧЁТ ПО ЛАБОРАТОРНОЙ РАБОТЕ № 2", "Title")
     p("Практическая реализация критериев оптимальности")
     p("Дисциплина «Методы оптимизации»")
-    p("Вариант 1")
+    p("Вариант 7")
     for _ in range(4):
         p("")
     cursor.ParaAdjust = 0
@@ -171,15 +177,15 @@ def make_writer(desktop, folder, protocol):
     eq(r"U_\alpha=\{x:f(x)=\alpha\}")
     p("На линии уровня значение функции постоянно. Линии разных уровней не пересекаются. Множество уровня на плоскости может состоять из нескольких компонент, быть пустым или содержать особые точки. Там, где градиент ненулевой, линия уровня локально гладкая, а градиент перпендикулярен касательной и направлен в сторону роста функции.")
     subsection("4.3. Линейная функция")
-    eq(r"f(x_1,x_2)=-x_1+2x_2,\quad x_2=\frac{x_1+\alpha}{2},\quad \alpha=0,1,2")
-    p("Это параллельные прямые с наклоном 1/2 и пересечениями с вертикальной осью на высотах 0, 1/2 и 1.")
+    eq(r"f(x_1,x_2)=-7x_1+14x_2,\quad x_2=\frac{x_1}{2}+\frac{\alpha}{14},\quad \alpha=0,1,2")
+    p("Это параллельные прямые с наклоном 1/2 и пересечениями с вертикальной осью на высотах 0, 1/14 и 1/7.")
     subsection("4.4. Квадратичная функция")
-    eq(r"f(x_1,x_2)=x_1^2-x_1x_2+2x_2^2+x_1")
-    eq(r"\nabla f=(2x_1-x_2+1,-x_1+4x_2),\quad \nabla f(1,1)=(2,3)")
-    p("Значение в точке (1, 1) равно 3, поэтому стрелка градиента отложена от точки самого уровня. Центр эллипса получаем из системы равенств нулю обеих компонент градиента.")
-    eq(r"c=(-4/7,-1/7),\quad f(c)=-2/7")
-    eq(r"u=x_1+4/7,\quad v=x_2+1/7,\quad u^2-uv+2v^2=23/7")
-    p("Определитель матрицы формы равен 7/4, а первый главный минор равен 1. По критерию Сильвестра форма положительно определена.")
+    eq(r"f(x_1,x_2)=x_1^2-7x_1x_2+2x_2^2+7x_1")
+    eq(r"\nabla f=(2x_1-7x_2+7,-7x_1+4x_2),\quad \nabla f(1,1)=(2,-3)")
+    p("В точке (1, 1) функция равна 3. Стрелка градиента начинается на линии уровня и перпендикулярна касательной. Центр получаем, приравнивая обе компоненты градиента к нулю.")
+    eq(r"c=(28/41,49/41),\quad f(c)=98/41")
+    eq(r"u=x_1-28/41,\quad v=x_2-49/41,\quad u^2-7uv+2v^2=25/41")
+    p("Определитель матрицы формы равен −41/4. Собственные числа имеют разные знаки. В собственных координатах уравнение уровня представляет разность двух квадратов, равную положительной константе. Получаем две ветви гиперболы.")
     figure("levels.png", "Рисунок 1 — Линии уровня и градиент. Единичные отрезки по обеим осям каждого графика имеют одинаковую длину.", 7550)
 
     section("5. Характеристики симметричной матрицы")
@@ -213,26 +219,29 @@ def make_writer(desktop, folder, protocol):
     eq(r"f(x_0+h)=f(x_0)+\nabla f(x_0)\cdot h+\frac{h^TH(x_0)h}{2}+o(\|h\|^2)")
     p("Обе записи справедливы для дважды непрерывно дифференцируемых функций при стремлении приращения к нулю.")
     subsection("6.2. Аппроксимация в точке (1, 1)")
-    eq(r"F(x,y)=(x+y-1)e^{-(x^2-xy+y^2)}")
+    eq(r"F(x,y)=(x+y-7)e^{-(x^2-xy+y^2)}")
     eq(r"u=x-1,\quad v=y-1,\quad L=u+v,\quad Q=u^2-uv+v^2")
-    eq(r"F(1+u,1+v)=e^{-1}(1+L)e^{-L-Q}")
-    eq(r"(1+L)e^{-L-Q}=1-Q-\frac{L^2}{2}+O(\|(u,v)\|^3)")
-    p("В произведении линейные члены сокращаются. Квадратичные члены образуются из минус Q, половины квадрата L из экспоненты и минус квадрата L из произведения линейных членов.")
-    eq(r"F(1+u,1+v)=e^{-1}-\frac{3}{2e}(u^2+v^2)+O(\|(u,v)\|^3)")
+    eq(r"F(1+u,1+v)=e^{-1}(-5+L)e^{-L-Q}")
+    eq(r"(-5+L)e^{-L-Q}=-5+6L+5Q-\frac{7}{2}L^2+O(\|(u,v)\|^3)")
+    p("В экспоненте сохраняем постоянный член, линейный член минус L и квадратичные члены минус Q и половину квадрата L. После умножения собираем степени приращений.")
+    eq(r"P_2=e^{-1}[-5+6(u+v)+\frac{3}{2}(u^2+v^2)-12uv]")
 
     section("7. Нахождение локальных экстремумов")
     subsection("7.1. Стационарные точки и их классификация")
-    eq(r"s=x+y,\quad d=x-y,\quad q=\frac{s^2+3d^2}{4},\quad F=(s-1)e^{-q}")
-    eq(r"F_s=e^{-q}(1-\frac{s(s-1)}{2}),\quad F_d=-\frac{3}{2}d(s-1)e^{-q}")
-    p("При s = 1 первая производная по s положительна. Поэтому условие стационарности по d требует d = 0. Из оставшегося уравнения получаем обе точки.")
-    eq(r"s^2-s-2=0,\quad s=2\ \text{или}\ s=-1,\quad d=0")
-    eq(r"F_{ss}=-\frac{2s-1}{2}e^{-q},\quad F_{dd}=-\frac{3}{2}(s-1)e^{-q},\quad F_{sd}=0")
-    p("Последние равенства вычислены в стационарных точках. При s = 2 оба диагональных элемента отрицательны. При s = −1 оба положительны. Замена координат обратима, поэтому сохраняет тип экстремума.")
-    eq(r"(1,1):\quad F_{\max}=e^{-1}\approx0.367879")
-    eq(r"(-1/2,-1/2):\quad F_{\min}=-2e^{-1/4}\approx-1.557602")
+    eq(r"s=x+y,\quad d=x-y,\quad q=\frac{s^2+3d^2}{4},\quad F=(s-7)e^{-q}")
+    eq(r"F_s=e^{-q}(1-\frac{s(s-7)}{2}),\quad F_d=-\frac{3}{2}d(s-7)e^{-q}")
+    p("При s = 7 производная по s положительна. Из условия стационарности по d следует d = 0.")
+    eq(r"s^2-7s-2=0,\quad s_{\pm}=\frac{7\pm\sqrt{57}}{2},\quad d=0")
+    eq(r"F_{ss}=-\frac{2s-7}{2}e^{-q},\quad F_{dd}=-\frac{3}{2}(s-7)e^{-q},\quad F_{sd}=0")
+    p("Последние формулы вычислены в стационарных точках. Для большего корня обе диагонали отрицательны, для меньшего обе положительны. Обратимая замена координат сохраняет тип экстремума.")
+    eq(r"x_{\pm}=y_{\pm}=\frac{7\pm\sqrt{57}}{4},\quad F_{\pm}=(2x_{\pm}-7)e^{-x_{\pm}^2}")
+    for sign, kind in [(1, "Максимум"), (-1, "Минимум")]:
+        point = (7+sign*np.sqrt(57))/4
+        value = (2*point-7)*np.exp(-point**2)
+        p(f"{kind} в точке ({point:.9f}, {point:.9f}), значение {value:.10g}.")
     p("Оба экстремума глобальные. Квадратичная форма q положительно определена, поэтому экспонента подавляет линейный множитель и функция стремится к нулю на бесконечности. За пределами достаточно большого круга модуль значения меньше модулей найденных значений. Глобальные экстремумы достигаются внутри круга и должны быть среди двух найденных стационарных точек.")
     subsection("7.2. Проверка графиком и случайным перебором")
-    figure("surface.png", "Рисунок 3 — Поверхность функции и найденные точки максимума и минимума.", 7900)
+    figure("surface.png", "Рисунок 3 — Поверхность функции в окрестности минимума и максимума. Вертикальные шкалы подобраны для каждой окрестности.", 7900)
     p("Для каждой точки сгенерировано 10 000 точек, равномерно распределённых по площади круга радиуса 0,05. Радиус случайной точки равен радиусу круга, умноженному на квадратный корень из равномерной случайной величины. Угол равномерен на полном обороте. Значения сравнивались со значением в центре. Численный эксперимент согласуется с аналитической классификацией.")
     subsection("Протокол запуска")
     cursor.CharFontName = "Liberation Mono"
@@ -247,9 +256,9 @@ def make_writer(desktop, folder, protocol):
     cursor.CharFontName = "Liberation Serif"
     cursor.CharHeight = 12
     section("Вывод")
-    p("Для варианта 1 построены линии уровня, найден образ единичной окружности под действием гессиана и получена квадратичная аппроксимация. Критерий второго порядка дал строгий максимум в точке (1, 1) и строгий минимум в точке (−0,5, −0,5). График и случайная выборка подтвердили результаты.")
+    p("Для варианта 7 построены линии уровня, включая гиперболу, исследован образ окружности под действием гессиана и получена квадратичная аппроксимация. Графики и случайная выборка подтвердили классификацию обоих экстремумов.")
     p("Источник заданий — методические указания «Практическая реализация критериев оптимальности», лабораторная работа № 2.")
-    report = ROOT / "Отчёт_лабораторная_работа_2"
+    report = ROOT / "Отчёт_лабораторная_работа_2_вариант_7"
     save_as(doc, report.with_suffix(".odt"), "writer8")
     doc.storeToURL(file_url(report.with_suffix(".pdf")),
                    (prop("FilterName", "writer_pdf_Export"), prop("Overwrite", True)))

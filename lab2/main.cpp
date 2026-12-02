@@ -5,7 +5,7 @@
 #include <stdexcept>
 
 double objective(double x, double y) {
-    return (x + y - 1) * std::exp(-(x*x - x*y + y*y));
+    return (x + y - 7) * std::exp(-(x*x - x*y + y*y));
 }
 
 void check(double center, bool maximum, unsigned seed) {
@@ -36,6 +36,7 @@ void check(double center, bool maximum, unsigned seed) {
 
 int main() {
     std::cout << std::fixed << std::setprecision(12);
-    check(1, true, 2026);
-    check(-0.5, false, 2027);
+    const double root = std::sqrt(57.0);
+    check((7 + root) / 4, true, 2026);
+    check((7 - root) / 4, false, 2027);
 }

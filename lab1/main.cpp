@@ -8,7 +8,7 @@
 #include <string>
 
 namespace {
-constexpr int V = 1;
+constexpr int V = 7;
 constexpr double PI = 3.14159265358979323846;
 
 double f(double x) { return std::sin(V * x) + std::sqrt(x * x + V * x); }
@@ -60,8 +60,8 @@ void runTests() {
     assert(std::abs(growth.alpha - 2.0) < 0.01);
     assert(std::abs(growth.C - 0.5) < 0.04);
 
-    assert(std::abs(fPrime(1.0) - (std::cos(1.0) + 3.0 / (2 * std::sqrt(2.0)))) < 1e-14);
-    assert(std::abs((antiderivative(2.0) - antiderivative(1.0)) - 2.891440587174172) < 1e-12);
+    assert(std::abs(fPrime(V) - (f(V+1e-5)-f(V-1e-5))/2e-5) < 1e-7);
+    assert(std::abs(f(V) - (antiderivative(V+1e-4)-antiderivative(V-1e-4))/2e-4) < 1e-7);
     std::cout << "All 7 checks passed.\n";
 }
 } // namespace
@@ -92,8 +92,8 @@ int main(int argc, char** argv) {
         double sum = (f(a) + f(b)) / 2; for (int i = 1; i < n; ++i) sum += f(a + i * h);
         return h * sum;
     }, exact_integral);
-    printResult("midpoint rectangles", midpoint, 1e-1, 1e-3, 7);
-    printResult("trapezoids", trapezoid, 1e-1, 1e-3, 7);
+    printResult("midpoint rectangles", midpoint, 1e-1, 1e-3, 3);
+    printResult("trapezoids", trapezoid, 1e-1, 1e-3, 3);
     std::cout << "theory: C_mid=" << std::abs(fPrime(b) - fPrime(a)) / 24
               << ", C_trap=" << std::abs(fPrime(b) - fPrime(a)) / 12 << "\n";
 
@@ -109,10 +109,10 @@ int main(int argc, char** argv) {
               << "D^(5/2)x^3(0) = 0\n"
               << "D^(1/2)sqrt(x)(0) = D^(1/2)sqrt(x)(2) = " << std::sqrt(PI) / 2 << '\n';
 
-    const double c1 = std::sqrt(5.0) / 2.0;
-    const double c2 = 0.15;
+    const double c1 = -55 / (2 * std::sqrt(53.0));
+    const double c2 = 273.0 / 116;
     std::cout << "\n--- multivariate analysis ---\n"
-              << "r1=(2/sqrt(5),1/sqrt(5)): alpha=1, C=" << c1 << '\n'
-              << "r_perp=(1/sqrt(10),3/sqrt(10)): alpha=2, C=" << c2 << '\n';
+              << "r1=(2/sqrt(53),7/sqrt(53)): alpha=1, C=" << c1 << '\n'
+              << "r_perp=(7/sqrt(58),-3/sqrt(58)): alpha=2, C=" << c2 << '\n';
     return 0;
 }
