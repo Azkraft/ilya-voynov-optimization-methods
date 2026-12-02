@@ -186,7 +186,7 @@ def add_image(doc, cursor, path, width=16000, height=11000):
     doc.Text.insertControlCharacter(cursor, 0, False)
 
 
-def equation(doc, cursor, latex):
+def equation(doc, cursor, latex, font_size=11, extra_symbols=None):
     latex = re.sub(r"(?<!\\left)(?<!\\right)\|([^|]+)\|", r"\\left|\1\\right|", latex)
     latex = latex.replace("{,}", ".")
     tokens = iter(re.findall(r"\\[A-Za-z]+|\\.|[^\s]", latex))
@@ -196,12 +196,18 @@ def equation(doc, cursor, latex):
                "cdot": "cdot", "sim": "sim", "Rightarrow": "drarrow", "in": "in",
                "quad": "~", "qquad": "~~", ",": "~",
                "left": "left", "right": "right", "sin": "sin", "cos": "cos", "ln": "ln"}
+    if extra_symbols:
+        symbols.update(extra_symbols)
 
     def atom(token):
         if token == "{":
             return "{ " + sequence("}") + " }"
         if token == r"\frac":
             return "{ " + atom(next(tokens)) + " over " + atom(next(tokens)) + " }"
+        if token == r"\text":
+            if next(tokens) != "{":
+                raise ValueError("Expected a braced text argument")
+            return '"' + sequence("}").replace(" ", "") + '"'
         if token in (r"\sqrt", r"\mathrm"):
             return ("sqrt " if token == r"\sqrt" else "") + atom(next(tokens))
         if token in ("^", "_"):
@@ -231,12 +237,13 @@ def equation(doc, cursor, latex):
     formula.CLSID = "078B7ABA-54FC-457F-8551-6147e776a997"
     formula.AnchorType = uno.Enum("com.sun.star.text.TextContentAnchorType", "AS_CHARACTER")
     doc.Text.insertTextContent(cursor, formula, False)
+    formula.Model.BaseFontHeight = font_size
     formula.Model.Formula = (sequence().replace("right lline", "right rline")
                             .replace("l g", "lg")
                             .replace("^{prime} ^{prime} ^{prime}", '^{ "‴" }')
                             .replace("^{prime} ^{prime}", '^{ "″" }')
                             .replace("^{prime}", '^{ "′" }'))
-    formula.Model.BaseFontHeight = 11
+    formula.setSize(formula.Model.getVisualAreaSize(1))
     doc.Text.insertControlCharacter(cursor, 0, False)
 
 
